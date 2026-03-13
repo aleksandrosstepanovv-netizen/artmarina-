@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="theme-color" content="#FAF8F5">
+    <title>Le Petit Bakery App</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #FAF8F5; color: #4A3F35; -webkit-tap-highlight-color: transparent; text-align: left; }
+        .sidebar { background-color: #F1E9DB; border-right: 1px solid #E2D7C7; }
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+        .nav-mobile-active { color: #A67C52 !important; font-weight: 800; }
+        .card { background: white; border: 1px solid #E2D7C7; border-radius: 1.5rem; box-shadow: 0 4px 15px rgba(0,0,0,0.03); }
+        .btn-main { background-color: #A67C52; color: white; transition: all 0.2s; border-radius: 1rem; }
+        .btn-main:active { transform: scale(0.95); }
+        .input-field { background-color: #FDFDFD; border: 1px solid #E2D7C7; border-radius: 1rem; padding: 1rem; outline: none; width: 100%; font-size: 1rem; }
+        .input-field:focus { border-color: #A67C52; }
+        .tab-active { background-color: #A67C52 !important; color: white !important; }
+        
+        .date-strip { display: flex; overflow-x: auto; gap: 10px; padding: 10px 5px; scrollbar-width: none; }
+        .date-strip::-webkit-scrollbar { display: none; }
+        .date-card { min-width: 65px; height: 85px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: white; border: 1px solid #E2D7C7; border-radius: 1.2rem; cursor: pointer; transition: 0.2s; }
+        .date-card.active { background: #A67C52; color: white; border-color: #A67C52; transform: scale(1.05); }
+        
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+        .calendar-day { aspect-ratio: 1/1; display: flex; align-items: center; justify-content: center; border-radius: 10px; cursor: pointer; font-size: 0.8rem; transition: 0.2s; border: 1px solid transparent; }
+        .calendar-day.active { background-color: #A67C52; color: white; font-weight: bold; }
+        .calendar-day.has-data { border-color: #A67C52; color: #A67C52; font-weight: bold; }
+        
+        table { width: 100%; border-collapse: separate; border-spacing: 0 4px; }
+        th { text-align: left; padding: 10px; font-size: 10px; text-transform: uppercase; opacity: 0.5; }
+        td { padding: 15px 10px; background-color: #ffffff; border-top: 1px solid #F1E9DB; border-bottom: 1px solid #F1E9DB; font-size: 0.9rem; }
+        td:first-child { border-left: 1px solid #F1E9DB; border-top-left-radius: 1rem; border-bottom-left-radius: 1rem; }
+        td:last-child { border-right: 1px solid #F1E9DB; border-top-right-radius: 1rem; border-bottom-right-radius: 1rem; }
+        .blur-sm { filter: blur(8px); pointer-events: none; }
+    </style>
+</head>
+<body>
+
+<div id="pin-screen" class="fixed inset-0 bg-[#FAF8F5] z-[100] flex flex-col items-center justify-center p-6 transition-opacity duration-300">
+    <div class="text-6xl mb-4">🥐</div>
+    <h1 class="text-2xl font-bold italic mb-1 text-[#4A3F35] tracking-tight">Le Petit Bakery</h1>
+    <p class="text-[10px] uppercase tracking-widest opacity-50 mb-10">Ασφαλής Πρόσβαση</p>
+    
+    <input type="password" id="pin-input" pattern="[0-9]*" inputmode="numeric" maxlength="4" placeholder="••••" 
+        class="text-center text-4xl tracking-[0.5em] p-4 rounded-2xl border-2 border-[#E2D7C7] bg-white text-[#A67C52] focus:border-[#A67C52] outline-none w-56 shadow-sm mb-4 transition-colors">
+    
+    <p id="pin-error" class="text-red-500 text-sm font-bold opacity-0 transition-opacity">Λάθος Κωδικός!</p>
+</div>
+
+<div id="app-container" class="flex flex-col md:flex-row h-screen overflow-hidden blur-sm">
+    
+    <header class="md:hidden bg-[#F1E9DB] px-6 py-4 flex justify-between items-center border-b border-[#E2D7C7] z-40 relative pt-safe">
+        <div class="font-bold italic text-lg text-[#4A3F35]">🥐 Le Petit Bakery</div>
+        <div id="cloud-status-mobile" class="text-[10px] font-bold text-amber-600">⏳ Σύνδεση...</div>
+    </header>
+
+    <aside class="hidden md:flex w-72 sidebar p-8 flex-col z-40 relative">
+        <div class="text-center mb-10">
+            <div class="text-5xl mb-4">🥐</div>
+            <h1 class="text-xl font-bold tracking-widest uppercase italic border-b border-[#A67C52]/20 pb-4">Le Petit Bakery</h1>
+            <p id="cloud-status-desktop" class="text-[10px] font-bold mt-4 flex items-center justify-center gap-1 text-amber-600">⏳ Σύνδεση...</p>
+        </div>
+        
+        <nav class="flex flex-col gap-3 flex-grow">
+            <button onclick="showTab('dashboard')" id="btn-dashboard" class="nav-link w-full text-left px-5 py-4 rounded-xl font-bold transition-all flex items-center gap-3">📊 Σύνοψη</button>
+            <button onclick="showTab('logs')" id="btn-logs" class="nav-link w-full text-left px-5 py-4 rounded-xl font-bold transition-all flex items-center gap-3">✍️ Καταγραφή</button>
+            <button onclick="showTab('history')" id="btn-history" class="nav-link w-full text-left px-5 py-4 rounded-xl font-bold transition-all flex items-center gap-3">📜 Ιστορικό</button>
+            <button onclick="showTab('settings')" id="btn-settings" class="nav-link w-full text-left px-5 py-4 rounded-xl font-bold transition-all flex items-center gap-3">📁 Καρτέλες</button>
+        </nav>
+    </aside>
+
+    <main class="flex-1 overflow-y-auto p-4 md:p-10 pb-24 md:pb-10 relative text-left">
+        <div class="max-w-4xl mx-auto">
+            
+            <section id="dashboard" class="tab-content">
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <div class="col-span-2 card p-6 bg-[#A67C52] text-white shadow-lg">
+                        <p class="text-[9px] uppercase font-bold tracking-widest opacity-80 mb-1">Γενικό Σύνολο</p>
+                        <p id="stat-all-time" class="text-3xl font-black text-white">0.00€</p>
+                    </div>
+                    <div class="col-span-2 md:col-span-1 card p-6">
+                        <div class="flex justify-between items-center mb-2">
+                            <p class="text-[9px] uppercase font-bold tracking-widest opacity-50">Σύνολο Μήνα</p>
+                            <div class="flex items-center gap-2 bg-[#FAF8F5] rounded-lg px-2">
+                                <button onclick="changeMonth(-1)" class="p-1 text-[#A67C52] font-bold">❮</button>
+                                <span id="display-month" class="text-[10px] font-bold uppercase w-16 text-center">--</span>
+                                <button onclick="changeMonth(1)" class="p-1 text-[#A67C52] font-bold">❯</button>
+                            </div>
+                        </div>
+                        <p id="stat-month" class="text-3xl font-black text-[#A67C52]">0.00€</p>
+                    </div>
+                    <div class="col-span-2 md:col-span-1 card p-6 flex flex-col justify-center">
+                        <p class="text-[9px] uppercase font-bold tracking-widest opacity-50 mb-1">Ημέρα (<span id="selected-date-label">--</span>)</p>
+                        <p id="stat-day" class="text-2xl font-black text-[#4A3F35]">0.00€</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="card p-5">
+                        <div class="calendar-grid mb-2 text-[9px] font-bold opacity-30 text-center uppercase">
+                            <div>Δε</div><div>Τρ</div><div>Τε</div><div>Πε</div><div>Πα</div><div>Σα</div><div>Κυ</div>
+                        </div>
+                        <div id="calendar-days" class="calendar-grid"></div>
+                    </div>
+                    
+                    <div class="card p-5">
+                        <h3 class="text-[10px] font-bold uppercase tracking-widest opacity-40 mb-4 italic">Σούμα Ανά Καρτέλα Μήνα</h3>
+                        <div id="totals-list" class="space-y-2 max-h-[250px] overflow-y-auto pr-2"></div>
+                    </div>
+                </div>
+
+                <div class="mt-6 card p-5 mb-8">
+                    <h3 class="text-[10px] font-bold uppercase tracking-widest opacity-40 mb-4 italic flex items-center gap-2"><span>⚡</span> Κινήσεις Επιλεγμένης Ημέρας</h3>
+                    <div id="day-logs" class="space-y-2"></div>
+                </div>
+            </section>
+
+            <section id="logs" class="tab-content hidden">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-2xl font-bold italic">Καταγραφή</h2>
+                    <button onclick="document.getElementById('date-jumper').showPicker()" class="p-3 bg-white border border-[#E2D7C7] rounded-xl shadow-sm">📅</button>
+                    <input type="date" id="date-jumper" class="hidden" onchange="jumpToDate(this.value)">
+                </div>
+
+                <div id="date-strip" class="date-strip mb-6"></div>
+                
+                <form id="form-log" class="card p-6 md:p-10 space-y-6 shadow-xl mb-10">
+                    <div>
+                        <label class="text-[10px] font-bold uppercase opacity-50 ml-1">Ποσό (€)</label>
+                        <input type="number" id="in-amount" step="0.01" required placeholder="0.00" class="input-field text-3xl font-bold text-center text-[#A67C52] py-4">
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-bold uppercase opacity-50 ml-1">Καρτέλα</label>
+                        <select id="in-cat" required class="input-field bg-white font-bold cursor-pointer"></select>
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-bold uppercase opacity-50 ml-1">Σημειώσεις</label>
+                        <input type="text" id="in-notes" placeholder="π.χ. Τιμολόγιο..." class="input-field">
+                    </div>
+                    <button type="submit" class="w-full py-5 btn-main font-bold uppercase tracking-[0.2em] text-sm mt-4 shadow-lg">Αποθήκευση</button>
+                </form>
+            </section>
+
+            <section id="history" class="tab-content hidden">
+                <h2 class="text-2xl font-bold italic mb-6">Ιστορικό Μήνα</h2>
+                <div class="card overflow-x-auto mb-10">
+                    <table class="w-full text-left">
+                        <thead><tr><th>Ημ/νία</th><th>Καρτέλα</th><th class="text-right">Ποσό</th><th></th></tr></thead>
+                        <tbody id="history-table-body"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="settings" class="tab-content hidden">
+                <h2 class="text-2xl font-bold italic mb-6">Καρτέλες</h2>
+                <form id="form-cat" class="card p-6 mb-8 space-y-4">
+                    <div><label class="text-[10px] font-bold uppercase opacity-50 ml-1">Όνομα</label><input type="text" id="cat-name" required class="input-field py-3"></div>
+                    <div><label class="text-[10px] font-bold uppercase opacity-50 ml-1">Τύπος</label><input type="text" id="cat-type" required class="input-field py-3"></div>
+                    <button type="submit" class="w-full py-4 btn-main font-bold uppercase text-xs">Προσθήκη</button>
+                </form>
+                <div class="card p-6 mb-10">
+                    <h3 class="text-[10px] font-bold uppercase opacity-40 mb-4 tracking-widest">Υπάρχουσες Καρτέλες</h3>
+                    <div id="cat-list" class="space-y-2"></div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <nav class="md:hidden fixed bottom-0 w-full bg-white/90 backdrop-blur-md border-t border-[#E2D7C7] flex justify-around items-center px-2 py-3 pb-safe z-50 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
+        <button onclick="showTab('dashboard')" id="mob-btn-dashboard" class="nav-mobile flex flex-col items-center gap-1 text-[#4A3F35] opacity-50 w-1/4"><span class="text-xl">📊</span><span class="text-[9px] uppercase font-bold tracking-tighter">Σύνοψη</span></button>
+        <button onclick="showTab('logs')" id="mob-btn-logs" class="nav-mobile flex flex-col items-center gap-1 text-[#4A3F35] opacity-50 w-1/4"><span class="text-xl">✍️</span><span class="text-[9px] uppercase font-bold tracking-tighter">Έξοδο</span></button>
+        <button onclick="showTab('history')" id="mob-btn-history" class="nav-mobile flex flex-col items-center gap-1 text-[#4A3F35] opacity-50 w-1/4"><span class="text-xl">📜</span><span class="text-[9px] uppercase font-bold tracking-tighter">Ιστορικό</span></button>
+        <button onclick="showTab('settings')" id="mob-btn-settings" class="nav-mobile flex flex-col items-center gap-1 text-[#4A3F35] opacity-50 w-1/4"><span class="text-xl">📁</span><span class="text-[9px] uppercase font-bold tracking-tighter">Καρτέλες</span></button>
+    </nav>
+</div>
+
+<script>
+    // --- PIN SECURITY ---
+    const CORRECT_PIN = "2682";
+    const pinInput = document.getElementById('pin-input');
+    const pinScreen = document.getElementById('pin-screen');
+    const appContainer = document.getElementById('app-container');
+    const pinError = document.getElementById('pin-error');
+
+    if (sessionStorage.getItem('bakery_auth') === 'true') { unlockApp(); } 
+    else { pinInput.focus(); }
+
+    pinInput.addEventListener('input', (e) => {
+        pinError.classList.remove('opacity-100');
+        if (e.target.value.length === 4) {
+            if (e.target.value === CORRECT_PIN) {
+                sessionStorage.setItem('bakery_auth', 'true');
+                pinInput.blur(); unlockApp();
+            } else {
+                pinError.classList.add('opacity-100');
+                setTimeout(() => { e.target.value = ''; }, 500);
+            }
+        }
+    });
+
+    function unlockApp() {
+        pinScreen.classList.add('opacity-0', 'pointer-events-none');
+        setTimeout(() => { pinScreen.classList.add('hidden'); appContainer.classList.remove('blur-sm'); }, 300);
+    }
+
+    // --- LOCAL STORAGE BACKUP (HYBRID) ---
+    // Ακόμα κι αν πέσει το ίντερνετ, τα δεδομένα σώζονται τοπικά.
+    let categories = JSON.parse(localStorage.getItem('bakery_v20_cats')) || [];
+    let logs = JSON.parse(localStorage.getItem('bakery_v20_logs')) || [];
+    
+    function saveLocal() {
+        localStorage.setItem('bakery_v20_cats', JSON.stringify(categories));
+        localStorage.setItem('bakery_v20_logs', JSON.stringify(logs));
+        render();
+    }
+
+    // --- FIREBASE ---
+    const firebaseConfig = {
+        apiKey: "AIzaSyCcS6nVI4s64DDzmrd7oWm94nkVfql07NU",
+        authDomain: "artos-marina.firebaseapp.com",
+        databaseURL: "https://artos-marina-default-rtdb.europe-west1.firebasedatabase.app",
+        projectId: "artos-marina",
+        storageBucket: "artos-marina.firebasestorage.app",
+        messagingSenderId: "710724890893",
+        appId: "1:710724890893:web:3ca30f44318900f86f0044",
+        measurementId: "G-B3N13RQ75N"
+    };
+
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let viewDate = new Date();
+    let selDate = new Date().toISOString().split('T')[0];
+
+    // FIREBASE LISTENERS
+    db.ref('bakery_categories').on('value', snapshot => {
+        if(snapshot.exists()) {
+            categories = [];
+            snapshot.forEach(child => { categories.push({ id: child.key, ...child.val() }); });
+            saveLocal();
+        }
+    });
+
+    db.ref('bakery_logs').on('value', snapshot => {
+        if(snapshot.exists()) {
+            logs = [];
+            snapshot.forEach(child => { logs.push({ id: child.key, ...child.val() }); });
+            saveLocal();
+            setCloudStatus(true);
+        }
+    }, error => {
+        console.error(error);
+        setCloudStatus(false);
+    });
+
+    function setCloudStatus(isOnline) {
+        const text = isOnline ? "🟢 Cloud OK" : "🔴 Εκτός Σύνδεσης (Αποθήκευση Τοπικά)";
+        const color = isOnline ? "text-emerald-600" : "text-red-600";
+        document.getElementById('cloud-status-desktop').innerHTML = text;
+        document.getElementById('cloud-status-desktop').className = `text-[10px] font-bold mt-4 flex items-center justify-center gap-1 ${color}`;
+        document.getElementById('cloud-status-mobile').innerHTML = text;
+        document.getElementById('cloud-status-mobile').className = `text-[10px] font-bold ${color}`;
+    }
+
+    // --- UI FUNCTIONS ---
+    function showTab(id) {
+        document.querySelectorAll('.tab-content').forEach(s => s.classList.add('hidden'));
+        document.getElementById(id).classList.remove('hidden');
+        document.querySelectorAll('.nav-link').forEach(n => n.classList.remove('tab-active'));
+        document.getElementById('btn-'+id).classList.add('tab-active');
+        
+        document.querySelectorAll('.nav-mobile').forEach(n => { n.classList.remove('nav-mobile-active', 'opacity-100'); n.classList.add('opacity-50'); });
+        const mobBtn = document.getElementById('mob-btn-'+id);
+        if(mobBtn) { mobBtn.classList.add('nav-mobile-active', 'opacity-100'); mobBtn.classList.remove('opacity-50'); }
+
+        if(id === 'logs') renderStrip();
+        if(id === 'history') renderHistory();
+        window.scrollTo(0,0);
+    }
+
+    function changeMonth(v) { viewDate.setMonth(viewDate.getMonth() + v); render(); }
+    function jumpToDate(v) { if(v) { selDate = v; renderStrip(); viewDate = new Date(v); render(); } }
+
+    function renderStrip() {
+        const strip = document.getElementById('date-strip'); strip.innerHTML = '';
+        const base = new Date(selDate);
+        for(let i=-10; i<=10; i++) {
+            const d = new Date(base); d.setDate(base.getDate() + i);
+            const dStr = d.toISOString().split('T')[0];
+            const active = dStr === selDate;
+            const el = document.createElement('div');
+            el.className = `date-card flex-shrink-0 ${active ? 'active' : ''}`;
+            el.onclick = () => { selDate = dStr; renderStrip(); viewDate = new Date(dStr); render(); };
+            el.innerHTML = `<span class="text-[9px] font-bold uppercase ${active?'opacity-80':'opacity-40'}">${["ΚΥ","ΔΕ","ΤΡ","ΤΕ","ΠΕ","ΠΑ","ΣΑ"][d.getDay()]}</span><span class="text-2xl font-black my-1">${d.getDate()}</span><span class="text-[8px] font-bold ${active?'opacity-80':'opacity-40'}">${d.getMonth()+1}/${d.getFullYear().toString().substr(-2)}</span>`;
+            strip.appendChild(el);
+            if(active) setTimeout(() => el.scrollIntoView({inline:'center', behavior:'smooth', block:'nearest'}), 50);
+        }
+    }
+
+    function render() {
+        const months = ["Ιαν.", "Φεβ.", "Μάρ.", "Απρ.", "Μάι.", "Ιούν.", "Ιούλ.", "Αύγ.", "Σεπ.", "Οκτ.", "Νοέ.", "Δεκ."];
+        document.getElementById('display-month').innerText = months[viewDate.getMonth()] + " " + viewDate.getFullYear();
+        document.getElementById('selected-date-label').innerText = `${selDate.split('-')[2]}/${selDate.split('-')[1]}`;
+
+        const monthKey = `${viewDate.getFullYear()}-${String(viewDate.getMonth()+1).padStart(2,'0')}`;
+        let allTime = 0, mTotal = 0, dTotal = 0;
+        const sums = {};
+        const dataDays = new Set();
+        const dayLogs = [];
+
+        logs.forEach(l => {
+            const amt = parseFloat(l.amount);
+            allTime += amt;
+            if(l.date.startsWith(monthKey)) {
+                mTotal += amt;
+                sums[l.cat] = (sums[l.cat] || 0) + amt;
+                dataDays.add(l.date);
+            }
+            if(l.date === selDate) dayLogs.push(l);
+        });
+
+        document.getElementById('stat-all-time').innerText = allTime.toFixed(2) + "€";
+        document.getElementById('stat-month').innerText = mTotal.toFixed(2) + "€";
+        document.getElementById('stat-day').innerText = dTotal.toFixed(2) + "€";
+
+        // Calendar Grid
+        const cal = document.getElementById('calendar-days'); cal.innerHTML = '';
+        const firstDay = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1).getDay();
+        const offset = firstDay === 0 ? 6 : firstDay - 1;
+        const last = new Date(viewDate.getFullYear(), viewDate.getMonth()+1, 0).getDate();
+        for(let i=0; i<offset; i++) cal.innerHTML += '<div></div>';
+        for(let d=1; d<=last; d++) {
+            const dStr = `${monthKey}-${String(d).padStart(2,'0')}`;
+            const div = document.createElement('div');
+            div.className = `calendar-day ${dStr === selDate ? 'active' : ''} ${dataDays.has(dStr) ? 'has-data' : ''}`;
+            div.innerText = d;
+            div.onclick = () => { selDate = dStr; render(); };
+            cal.appendChild(div);
+        }
+
+        // Lists
+        document.getElementById('totals-list').innerHTML = categories.map(c => `
+            <div class="flex justify-between p-3 bg-white border border-[#E2D7C7] rounded-xl mb-2 shadow-sm">
+                <span class="font-bold text-sm">${c.name}</span><span class="font-bold text-[#A67C52]">${(sums[c.name] || 0).toFixed(2)}€</span>
+            </div>
+        `).join('') || '<p class="text-center opacity-30 text-xs py-4">Δεν υπάρχουν καρτέλες</p>';
+
+        document.getElementById('day-logs').innerHTML = dayLogs.map((l) => `
+            <div class="flex justify-between items-center p-4 bg-white rounded-xl border border-[#E2D7C7] shadow-sm mb-2">
+                <div class="flex-1"><b class="text-sm block">${l.cat}</b><span class="text-[9px] uppercase opacity-40 font-bold">${l.notes || '-'}</span></div>
+                <div class="flex items-center gap-3">
+                    <div class="font-bold text-red-600 text-lg">-${parseFloat(l.amount).toFixed(2)}€</div>
+                    <button onclick="deleteLog('${l.id}')" class="text-red-300 hover:text-red-600 transition-colors p-1 text-lg">🗑️</button>
+                </div>
+            </div>
+        `).join('') || '<p class="text-center opacity-30 text-xs py-4">Καμία καταγραφή σήμερα</p>';
+
+        document.getElementById('in-cat').innerHTML = '<option value="">Επιλογή...</option>' + categories.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+        document.getElementById('cat-list').innerHTML = categories.map((c) => `
+            <div class="flex justify-between items-center p-4 bg-[#FAF8F5] rounded-xl border border-[#E2D7C7]">
+                <div><b class="block text-sm">${c.name}</b><small class="opacity-40 uppercase text-[9px] font-bold">${c.type}</small></div>
+                <button onclick="deleteCat('${c.id}')" class="text-red-400 font-bold text-xs">🗑️</button>
+            </div>
+        `).join('');
+        
+        if(!document.getElementById('history').classList.contains('hidden')) renderHistory();
+    }
+
+    function renderHistory() {
+        document.getElementById('history-table-body').innerHTML = logs.sort((a,b) => new Date(b.date) - new Date(a.date)).map((l) => `
+            <tr class="border-b border-[#F1E9DB]">
+                <td class="p-3 text-xs opacity-60 font-bold">${l.date.split('-')[2]}/${l.date.split('-')[1]}</td>
+                <td class="p-3 text-xs font-bold">${l.cat} <br><span class="opacity-40 font-normal text-[9px] uppercase">${l.notes||''}</span></td>
+                <td class="p-3 text-sm font-bold text-right text-red-600">-${parseFloat(l.amount).toFixed(2)}€</td>
+                <td class="p-3 text-right"><button onclick="deleteLog('${l.id}')" class="text-red-300 hover:text-red-600 text-lg">✕</button></td>
+            </tr>
+        `).join('') || '<tr><td colspan="4" class="text-center py-6 opacity-30 text-xs">Κενό ιστορικό</td></tr>';
+    }
+
+    // --- FORM ACTIONS (HYBRID SAVE) ---
+    document.getElementById('form-cat').onsubmit = (e) => {
+        e.preventDefault();
+        const newCat = { id: 'cat_'+Date.now(), name: document.getElementById('cat-name').value.trim(), type: document.getElementById('cat-type').value.trim() };
+        categories.push(newCat);
+        saveLocal(); e.target.reset();
+        db.ref('bakery_categories/' + newCat.id).set(newCat).catch(err => console.log("Firebase blocked:", err));
+    };
+
+    document.getElementById('form-log').onsubmit = (e) => {
+        e.preventDefault();
+        const newLog = { id: 'log_'+Date.now(), date: selDate, amount: document.getElementById('in-amount').value, cat: document.getElementById('in-cat').value, notes: document.getElementById('in-notes').value };
+        logs.push(newLog);
+        saveLocal(); e.target.reset(); viewDate = new Date(selDate); showTab('dashboard');
+        db.ref('bakery_logs/' + newLog.id).set(newLog).catch(err => console.log("Firebase blocked:", err));
+    };
+
+    function deleteLog(id) { 
+        if(confirm("Διαγραφή κίνησης;")) {
+            logs = logs.filter(l => l.id !== id); saveLocal(); renderHistory();
+            db.ref('bakery_logs/'+id).remove().catch(e => console.log(e));
+        } 
+    }
+    
+    function deleteCat(id) { 
+        if(confirm("Διαγραφή καρτέλας;")) {
+            categories = categories.filter(c => c.id !== id); saveLocal();
+            db.ref('bakery_categories/'+id).remove().catch(e => console.log(e));
+        } 
+    }
+
+    window.onload = () => { showTab('dashboard'); render(); };
+</script>
+
+</body>
+</html>
